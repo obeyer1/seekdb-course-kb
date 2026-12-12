@@ -1,0 +1,58 @@
+CREATE TABLE IF NOT EXISTS users (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    username VARCHAR(64) NOT NULL UNIQUE,
+    password_hash VARCHAR(128) NOT NULL,
+    display_name VARCHAR(80) NOT NULL,
+    role VARCHAR(16) NOT NULL,
+    CHECK (role IN ('teacher', 'student'))
+);
+
+CREATE TABLE IF NOT EXISTS courses (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    teacher_id BIGINT NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    description TEXT NOT NULL,
+    capacity INT NOT NULL,
+    CHECK (capacity BETWEEN 1 AND 10000),
+    FOREIGN KEY (teacher_id) REFERENCES users(id),
+    INDEX idx_courses_teacher (teacher_id)
+);
+
+CREATE TABLE IF NOT EXISTS enrollments (
+    student_id BIGINT NOT NULL,
+    course_id BIGINT NOT NULL,
+    active BOOLEAN NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (student_id, course_id),
+    FOREIGN KEY (student_id) REFERENCES users(id),
+    FOREIGN KEY (course_id) REFERENCES courses(id),
+    INDEX idx_enrollments_course_active (course_id, active, student_id)
+);
+
+CREATE TABLE IF NOT EXISTS materials (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    course_id BIGINT NOT NULL,
+    uploader_id BIGINT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    visibility VARCHAR(16) NOT NULL,
+    file_name VARCHAR(255),
+    media_type VARCHAR(120),
+    file_size INT,
+    file_data MEDIUMBLOB,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (visibility IN ('course', 'private')),
+    FOREIGN KEY (course_id) REFERENCES courses(id),
+    FOREIGN KEY (uploader_id) REFERENCES users(id),
+    INDEX idx_materials_course_visibility (course_id, visibility, uploader_id)
+);
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    material_id BIGINT NOT NULL,
+    position INT NOT NULL,
+    content TEXT NOT NULL,
+    embedding VECTOR(384) NOT NULL,
+    CHECK (position >= 0),
+    UNIQUE (material_id, position),
+    FOREIGN KEY (material_id) REFERENCES materials(id)
+);

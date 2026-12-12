@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>课程工作台</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+  <script src="/assets/materials.js" defer></script>
+</head>
+<body>
+  <main id="login-view" class="login-layout">
+    <section class="login-cover" aria-label="课程工作台">
+      <div class="brand"><span class="brand-icon" aria-hidden="true"></span>课程工作台</div>
+      <div class="cover-copy">
+        <h1>课程管理与<br>学习知识库</h1>
+        <p>教师管理教学课程，学生安排自己的学习。</p>
+      </div>
+      <div class="cover-footer">SeekDB · 智能课程管理与学习知识库</div>
+    </section>
+    <section class="login-panel" aria-labelledby="login-title">
+      <form id="login-form" class="login-form" method="post" action="/auth/login">
+        <h2 id="login-title">登录课程工作台</h2>
+        <label for="username">用户名</label>
+        <input id="username" name="username" autocomplete="username" minlength="3" maxlength="64" required>
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+        <p id="login-error" class="inline-error" role="alert" hidden></p>
+        <button id="login-submit" type="submit" class="button primary">登录</button>
+      </form>
+    </section>
+  </main>
+
+  <div id="workspace" class="workspace" hidden>
+    <aside class="sidebar" aria-label="工作台导航">
+      <div class="brand"><span class="brand-icon" aria-hidden="true"></span>课程工作台</div>
+      <nav id="workspace-nav" class="navigation" aria-label="课程">
+        <button id="teacher-nav" type="button" class="nav-button" data-view="teaching" hidden>课程管理</button>
+        <button id="catalog-nav" type="button" class="nav-button" data-view="catalog" hidden>课程列表</button>
+        <button id="enrolled-nav" type="button" class="nav-button" data-view="enrolled" hidden>我的课程</button>
+      </nav>
+      <div class="account">
+        <div class="account-details">
+          <strong id="account-name"></strong>
+          <span id="account-role"></span>
+        </div>
+        <button id="logout" type="button" class="button logout">退出登录</button>
+      </div>
+    </aside>
+
+    <main class="content" id="main-content">
+      <header class="workspace-header">
+        <span id="workspace-role" class="eyebrow"></span>
+      </header>
+      <div id="courses-view">
+        <section class="banner" aria-labelledby="view-title">
+          <div class="banner-text">
+            <h1 id="view-title" tabindex="-1"></h1>
+            <p id="view-description"></p>
+          </div>
+          <button id="new-course" type="button" class="button banner-action" hidden>新建课程</button>
+        </section>
+        <form id="course-filter" class="filter-form" role="search" aria-label="筛选课程">
+          <div class="filter-field keyword-field">
+            <label for="course-keyword">课程或教师</label>
+            <input id="course-keyword" name="q" type="search" maxlength="120" placeholder="输入课程名称或教师姓名">
+          </div>
+          <div class="filter-field">
+            <label for="course-seats">名额状态</label>
+            <select id="course-seats" name="seats">
+              <option value="all">不限</option>
+              <option value="open">有余量</option>
+              <option value="full">已满员</option>
+            </select>
+          </div>
+          <div class="filter-actions">
+            <button type="submit" class="button primary">筛选课程</button>
+            <button id="course-filter-reset" type="button" class="button secondary">清除条件</button>
+          </div>
+        </form>
+        <dl id="course-stats" class="statistics" aria-label="筛选结果统计" aria-live="polite" hidden>
+          <div><dt>课程数</dt><dd id="course-stat-count"></dd></div>
+          <div><dt>选课人次</dt><dd id="course-stat-enrollments"></dd></div>
+          <div><dt>可见资料数</dt><dd id="course-stat-materials"></dd></div>
+        </dl>
+        <p id="notice" class="notice" role="status" aria-live="polite" hidden></p>
+        <p id="loading" class="loading" role="status" hidden>正在加载课程…</p>
+        <section id="load-error" class="empty-state" hidden>
+          <p id="load-error-message" role="alert"></p>
+          <button id="retry" type="button" class="button secondary">重试</button>
+        </section>
+        <section id="course-list" class="course-grid" aria-label="课程列表"></section>
+        <section id="empty-state" class="empty-state" hidden>
+          <h2 id="empty-title"></h2>
+          <p id="empty-description"></p>
+        </section>
+        <nav id="pagination" class="pagination" aria-label="课程分页" hidden>
+          <button id="previous-page" type="button" class="button secondary">上一页</button>
+          <span id="page-label"></span>
+          <button id="next-page" type="button" class="button secondary">下一页</button>
+        </nav>
+      </div>
+      <section id="materials-view" aria-labelledby="materials-title" hidden>
+        <button id="materials-back" type="button" class="button secondary materials-back">返回课程</button>
+        <header class="banner materials-banner">
+          <div class="banner-text">
+            <h1 id="materials-title" tabindex="-1">课程资料</h1>
+            <p id="materials-course"></p>
+          </div>
+          <button id="new-material" type="button" class="button banner-action" hidden>上传资料</button>
+        </header>
+        <p id="materials-access" class="materials-access"></p>
+        <form id="materials-filter" class="filter-form" role="search" aria-label="筛选资料">
+          <div class="filter-field keyword-field">
+            <label for="materials-keyword">资料标题或文件名</label>
+            <input id="materials-keyword" name="q" type="search" maxlength="120" placeholder="输入资料标题或文件名">
+          </div>
+          <div class="filter-field">
+            <label for="materials-visibility">可见范围</label>
+            <select id="materials-visibility" name="visibility">
+              <option value="all">全部可见资料</option>
+              <option value="course">课程公共</option>
+              <option id="materials-private-filter" value="private">我的私人资料</option>
+            </select>
+          </div>
+          <div class="filter-actions">
+            <button type="submit" class="button primary">筛选资料</button>
+            <button id="materials-filter-reset" type="button" class="button secondary">清除条件</button>
+          </div>
+        </form>
+        <dl id="materials-stats" class="statistics" aria-label="可见资料统计" aria-live="polite" hidden>
+          <div><dt>可见资料数</dt><dd id="materials-stat-count"></dd></div>
+          <div><dt>课程公共</dt><dd id="materials-stat-public"></dd></div>
+          <div id="materials-private-stat"><dt>我的私人资料</dt><dd id="materials-stat-private"></dd></div>
+        </dl>
+        <p id="materials-notice" class="notice" role="status" hidden></p>
+        <p id="materials-loading" class="loading" role="status" hidden>正在加载资料…</p>
+        <section id="materials-error" class="empty-state" hidden>
+          <p id="materials-error-message" role="alert"></p>
+          <button id="materials-retry" type="button" class="button secondary">重试</button>
+        </section>
+        <section id="materials-list" class="resource-list" aria-label="课程资料列表"></section>
+        <section id="materials-empty" class="empty-state" hidden>
+          <h2 id="materials-empty-title">暂无可查看的资料</h2>
+        </section>
+        <nav id="materials-pagination" class="pagination" aria-label="资料分页" hidden>
+          <button id="materials-previous" type="button" class="button secondary">上一页</button>
+          <span id="materials-page-label"></span>
+          <button id="materials-next" type="button" class="button secondary">下一页</button>
+        </nav>
+      </section>
+    </main>
+  </div>
+
+  <template id="course-template">
+    <article class="course-card">
+      <div class="card-heading">
+        <h2 class="course-title"></h2>
+        <span class="badge"></span>
+      </div>
+      <p class="course-teacher"></p>
+      <p class="course-description"></p>
+      <div class="seats">
+        <div class="seats-label"><span>选课人数</span><strong class="seat-count"></strong></div>
+        <progress class="seat-progress" aria-label="选课容量使用率"></progress>
+      </div>
+      <p class="course-material-count"></p>
+      <div class="card-actions"></div>
+    </article>
+  </template>
+
+  <dialog id="course-dialog" aria-labelledby="course-dialog-title">
+    <form id="course-form">
+      <h2 id="course-dialog-title"></h2>
+      <label for="course-title-input">课程名称</label>
+      <input id="course-title-input" name="title" maxlength="120" required autofocus>
+      <label for="course-description-input">课程简介</label>
+      <textarea id="course-description-input" name="description" maxlength="6000" rows="4"></textarea>
+      <label for="course-capacity-input">课程容量</label>
+      <input id="course-capacity-input" name="capacity" type="number" min="1" max="10000" required>
+      <p id="course-error" class="inline-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="course-cancel" type="button" class="button secondary">取消</button>
+        <button id="course-submit" type="submit" class="button primary">保存课程</button>
+      </div>
+    </form>
+  </dialog>
+
+  <template id="material-template">
+    <article class="resource">
+      <div class="resource-content">
+        <div class="resource-heading">
+          <h2 class="resource-title"></h2>
+          <span class="badge resource-badge"></span>
+        </div>
+        <p class="resource-file"></p>
+      </div>
+      <div class="resource-actions"></div>
+    </article>
+  </template>
+
+  <dialog id="material-dialog" aria-labelledby="material-dialog-title">
+    <form id="material-form" method="dialog">
+      <h2 id="material-dialog-title">上传资料</h2>
+      <label for="material-title">资料标题</label>
+      <input id="material-title" name="title" maxlength="200" required autofocus>
+      <label id="material-file-label" for="material-file">选择文件</label>
+      <input id="material-file" name="file" type="file" accept=".pdf,.docx,.pptx,.txt,.md" aria-describedby="material-file-help material-existing">
+      <p id="material-file-help" class="form-help">支持 PDF、DOCX、PPTX、TXT 和 Markdown，每份最多 5 MiB。</p>
+      <p id="material-existing" class="form-help" hidden></p>
+      <p id="material-error" class="inline-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="material-cancel" type="button" class="button secondary">取消</button>
+        <button id="material-submit" type="submit" class="button primary">上传资料</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-material-dialog" aria-labelledby="delete-material-title" aria-describedby="delete-material-message">
+    <form id="delete-material-form" method="dialog">
+      <h2 id="delete-material-title">删除资料</h2>
+      <p id="delete-material-message"></p>
+      <p id="delete-material-error" class="inline-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="delete-material-cancel" type="button" class="button secondary" autofocus>取消</button>
+        <button id="delete-material-submit" type="submit" class="button danger">确认删除</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <form id="confirm-form">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-message"></p>
+      <p id="confirm-error" class="inline-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="confirm-cancel" type="button" class="button secondary" autofocus>取消</button>
+        <button id="confirm-submit" type="submit" class="button danger"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
