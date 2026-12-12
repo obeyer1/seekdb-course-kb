@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS materials (
     media_type VARCHAR(120),
     file_size INT,
     file_data MEDIUMBLOB,
+    file_revision BIGINT NOT NULL DEFAULT 1,
+    indexed_revision BIGINT,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (visibility IN ('course', 'private')),
     FOREIGN KEY (course_id) REFERENCES courses(id),

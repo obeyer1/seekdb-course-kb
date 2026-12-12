@@ -108,7 +108,10 @@
             <h1 id="materials-title" tabindex="-1">课程资料</h1>
             <p id="materials-course"></p>
           </div>
-          <button id="new-material" type="button" class="button banner-action" hidden>上传资料</button>
+          <div class="banner-actions">
+            <button id="new-material" type="button" class="button banner-action" hidden>上传资料</button>
+            <button id="open-question" type="button" class="button banner-action" hidden>课程问答</button>
+          </div>
         </header>
         <p id="materials-access" class="materials-access"></p>
         <form id="materials-filter" class="filter-form" role="search" aria-label="筛选资料">
@@ -213,6 +216,30 @@
       <div class="dialog-actions">
         <button id="material-cancel" type="button" class="button secondary">取消</button>
         <button id="material-submit" type="submit" class="button primary">上传资料</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="question-dialog" class="question-dialog" aria-labelledby="question-heading">
+    <form id="question-form" method="dialog">
+      <h2 id="question-heading">课程问答</h2>
+      <p id="question-course" class="form-help"></p>
+      <label for="course-question">你的问题</label>
+      <textarea id="course-question" name="question" maxlength="500" rows="3" autofocus required></textarea>
+      <p class="form-help">问题及命中的授权片段将发送给 DeepSeek，回答会附上引用。</p>
+      <p id="question-error" class="inline-error" role="alert" hidden></p>
+      <p id="question-loading" class="notice" role="status" hidden>正在检索资料并生成回答…</p>
+      <section id="question-result" class="question-result" aria-labelledby="answer-heading" hidden>
+        <h3 id="answer-heading">回答</h3>
+        <p id="answer-text" class="answer-text" aria-live="polite"></p>
+        <section id="answer-sources" aria-labelledby="sources-heading" hidden>
+          <h3 id="sources-heading">引用来源</h3>
+          <ol id="answer-citations" class="citation-list"></ol>
+        </section>
+      </section>
+      <div class="dialog-actions">
+        <button id="question-close" type="button" class="button secondary">关闭</button>
+        <button id="question-submit" type="submit" class="button primary">提交问题</button>
       </div>
     </form>
   </dialog>

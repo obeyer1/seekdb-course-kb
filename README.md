@@ -1,6 +1,6 @@
 # 基于 SeekDB 的智能课程管理与学习知识库系统
 
-课程实验题目二。当前版本提供 FastAPI 后端、SeekDB 五张业务表，以及登录、教师课程管理、学生选退课与课程资料管理。教师和学生可以在浏览器打开课程工作台操作，接口也可通过 Swagger 调试。中文 Embedding 和在线 RAG 将在下一阶段接入。
+课程实验题目二。当前版本提供 FastAPI 后端、SeekDB 五张业务表，以及登录、教师课程管理、学生选退课与课程资料管理。教师和学生可以在浏览器打开课程工作台操作，接口也可通过 Swagger 调试。课程问答使用本机中文 Embedding、SeekDB 和 DeepSeek。
 
 开发过程、数据关系、接口和事务设计见 [开发文档](docs/development.md)。
 
@@ -75,6 +75,23 @@ python -m app.manage init-db &&
 - 课程页按课程名称或授课教师查找，支持有余量、已满员筛选。顶部统计覆盖所有匹配课程，课程卡片显示选课人数以及当前账号可见的资料数量。
 - 资料页按资料标题或文件名查找。已选课学生可筛选公共资料或本人私人资料，资料数量随筛选更新。
 - 本机演示中，可在课程页搜索「课程资料演示」。用 `teacher_demo`、`student_demo` 和 `student_demo2` 查看同一门课，对照可见资料数量。演示环境原有公共课件和 `student_demo` 的私人笔记可供核对。
+
+### 课程问答（RAG）
+
+1. 用已有的数据库连接配置运行 `python -m app.manage init-db`，给旧库补上资料版本字段。
+2. 在启动 FastAPI 的进程中配置 `DEEPSEEK_API_KEY`。已建立本机忽略文件 `.env.deepseek` 时，可以在仓库根目录运行：
+
+   ```sh
+   python -m uvicorn app.main:app --env-file .env.deepseek --host 127.0.0.1 --port 8000
+   ```
+
+3. 第一次运行需联网下载 384 维本机模型，模型缓存保存在 `.seekdb/models`。要提前下载并确认模型能运行，可以执行：
+
+   ```sh
+   python -c 'import json; from app.embeddings import embed_texts; print(len(json.loads(embed_texts(["课程资料"])[0])))'
+   ```
+
+4. 学生选课后，打开该课的「课程资料 → 课程问答」。用演示课件和个人笔记提问，检查回答里的引用序号和下方来源。密钥由后端读取，只有问题和本次检索匹配的授权片段交给 DeepSeek。
 
 ## 接口验证
 

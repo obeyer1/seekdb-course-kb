@@ -11,12 +11,14 @@ from app.db import DATABASE_NAME, connect
 
 SCHEMA_FILE = Path(__file__).resolve().parents[1] / "sql" / "schema.sql"
 
-# Apply the same columns to databases initialized before file uploads existed.
+# Add missing material columns when upgrading an existing database.
 MATERIAL_FILE_COLUMNS = {
     "file_name": "VARCHAR(255)",
     "media_type": "VARCHAR(120)",
     "file_size": "INT",
     "file_data": "MEDIUMBLOB",
+    "file_revision": "BIGINT NOT NULL DEFAULT 1",
+    "indexed_revision": "BIGINT",
     "updated_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
 }
 

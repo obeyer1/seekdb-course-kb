@@ -237,7 +237,9 @@ def update_material(
             cursor.execute("DELETE FROM document_chunks WHERE material_id = %s", (material_id,))
             cursor.execute(
                 """UPDATE materials SET title = %s, file_name = %s, media_type = %s,
-                    file_size = %s, file_data = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s""",
+                    file_size = %s, file_data = %s,
+                    file_revision = file_revision + 1, indexed_revision = NULL,
+                    updated_at = CURRENT_TIMESTAMP WHERE id = %s""",
                 (title, *upload, material_id),
             )
         row = visible_material(cursor, course_id, material_id, user)

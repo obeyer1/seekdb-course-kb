@@ -41,6 +41,7 @@ function closeMaterials() {
   materialsState.deleting = null;
   byId("materials-view").hidden = true;
   byId("materials-course").textContent = "";
+  closeQuestion();
   byId("materials-list").replaceChildren();
   byId("material-form").reset();
   byId("material-dialog").close();
@@ -53,7 +54,7 @@ async function loadMaterials() {
   const requestId = ++materialsState.requestId;
   const list = byId("materials-list");
   list.replaceChildren();
-  for (const id of ["materials-error", "materials-empty", "materials-pagination", "new-material", "materials-stats"]) {
+  for (const id of ["materials-error", "materials-empty", "materials-pagination", "new-material", "open-question", "materials-stats"]) {
     byId(id).hidden = true;
   }
   byId("materials-loading").hidden = false;
@@ -67,6 +68,7 @@ async function loadMaterials() {
       return loadMaterials();
     }
     byId("new-material").hidden = false;
+    byId("open-question").hidden = state.user.role !== "student";
     byId("materials-stat-count").textContent = stats.material_count;
     byId("materials-stat-public").textContent = stats.public_count;
     byId("materials-stat-private").textContent = stats.private_count;
@@ -241,3 +243,75 @@ for (const [dialog, cancel] of [
     if (state.busy) event.preventDefault();
   });
 }
+
+function resetAnswer() {
+  message("question-error");
+  byId("question-result").hidden = true;
+  byId("answer-sources").hidden = true;
+  byId("answer-text").textContent = "";
+  byId("answer-citations").replaceChildren();
+}
+
+function closeQuestion() {
+  byId("question-dialog").close();
+  byId("question-form").reset();
+  byId("question-course").textContent = "";
+  byId("question-loading").hidden = true;
+  resetAnswer();
+}
+
+function openQuestion() {
+  if (state.busy) return;
+  closeQuestion();
+  byId("question-course").textContent = materialsState.course.title;
+  byId("question-dialog").showModal();
+}
+
+function renderCitation(source) {
+  const item = document.createElement("li");
+  const title = document.createElement("strong");
+  const metadata = document.createElement("p");
+  const excerpt = document.createElement("p");
+  title.textContent = `[${source.number}] ${source.title}`;
+  const scope = source.visibility === "course" ? "课程公共资料" : "我的私人资料";
+  metadata.textContent = `${scope} · ${source.file_name} · 片段 ${source.position + 1}`;
+  metadata.className = "form-help";
+  excerpt.textContent = source.excerpt;
+  item.append(title, metadata, excerpt);
+  return item;
+}
+
+byId("open-question").addEventListener("click", openQuestion);
+byId("question-close").addEventListener("click", () => {
+  if (!state.busy) closeQuestion();
+});
+byId("question-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  if (!state.busy) closeQuestion();
+});
+byId("question-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const question = byId("course-question").value.trim();
+  resetAnswer();
+  if (!question) {
+    message("question-error", "请输入你的问题。");
+    return;
+  }
+  await lockAction(byId("question-submit"), async () => {
+    byId("question-loading").hidden = false;
+    try {
+      const result = await request(`/courses/${materialsState.course.id}/ask`, {
+        method: "POST",
+        body: { question },
+      });
+      byId("answer-text").textContent = result.answer;
+      byId("answer-citations").replaceChildren(...result.citations.map(renderCitation));
+      byId("answer-sources").hidden = !result.citations.length;
+      byId("question-result").hidden = false;
+    } catch (error) {
+      if (state.user) message("question-error", error.message);
+    } finally {
+      byId("question-loading").hidden = true;
+    }
+  });
+});
