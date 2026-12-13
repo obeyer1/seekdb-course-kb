@@ -19,6 +19,9 @@ MATERIAL_FILE_COLUMNS = {
     "file_data": "MEDIUMBLOB",
     "file_revision": "BIGINT NOT NULL DEFAULT 1",
     "indexed_revision": "BIGINT",
+    "index_status": "VARCHAR(16) NOT NULL DEFAULT 'pending'",
+    "index_token": "CHAR(32)",
+    "index_started_at": "DATETIME",
     "updated_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
 }
 
@@ -52,6 +55,18 @@ def init_db() -> None:
         ]
         if additions:
             cursor.execute("ALTER TABLE materials " + ", ".join(additions))
+        cursor.execute("SHOW INDEX FROM materials")
+        if not any(row["Key_name"] == "idx_materials_index_queue" for row in cursor.fetchall()):
+            cursor.execute("CREATE INDEX idx_materials_index_queue ON materials (index_status, index_started_at, id)")
+        # Reuse previous indexes, including attachments already processed without extractable text.
+        cursor.execute(
+            """UPDATE materials m SET index_status = CASE
+                   WHEN file_name IS NULL OR file_data IS NULL THEN 'no_text'
+                   WHEN EXISTS (SELECT 1 FROM document_chunks d WHERE d.material_id = m.id) THEN 'ready'
+                   ELSE 'no_text' END
+               WHERE index_status = 'pending' AND
+                   (file_name IS NULL OR file_data IS NULL OR indexed_revision = file_revision)"""
+        )
     print(f"{DATABASE_NAME} 初始化完成，共五张业务表。")
 
 

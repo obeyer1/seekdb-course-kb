@@ -41,11 +41,15 @@ CREATE TABLE IF NOT EXISTS materials (
     file_data MEDIUMBLOB,
     file_revision BIGINT NOT NULL DEFAULT 1,
     indexed_revision BIGINT,
+    index_status VARCHAR(16) NOT NULL DEFAULT 'pending',
+    index_token CHAR(32),
+    index_started_at DATETIME,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK (visibility IN ('course', 'private')),
     FOREIGN KEY (course_id) REFERENCES courses(id),
     FOREIGN KEY (uploader_id) REFERENCES users(id),
-    INDEX idx_materials_course_visibility (course_id, visibility, uploader_id)
+    INDEX idx_materials_course_visibility (course_id, visibility, uploader_id),
+    INDEX idx_materials_index_queue (index_status, index_started_at, id)
 );
 
 CREATE TABLE IF NOT EXISTS document_chunks (

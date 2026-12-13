@@ -7,6 +7,15 @@ const materialsState = {
   page: 0,
   filters: { q: "", visibility: "all" },
   requestId: 0,
+  refreshTimer: null,
+};
+
+const indexLabels = {
+  pending: "等待建立索引",
+  indexing: "正在建立索引",
+  ready: "可用于问答",
+  no_text: "未提取到文字，仅可下载",
+  failed: "索引失败，暂不能用于问答",
 };
 
 function materialsEndpoint() {
@@ -35,6 +44,7 @@ function openMaterials(course) {
 }
 
 function closeMaterials() {
+  window.clearTimeout(materialsState.refreshTimer);
   materialsState.requestId += 1;
   materialsState.course = null;
   materialsState.editing = null;
@@ -50,14 +60,17 @@ function closeMaterials() {
   byId("courses-view").hidden = false;
 }
 
-async function loadMaterials() {
+async function loadMaterials(refresh = false) {
+  window.clearTimeout(materialsState.refreshTimer);
   const requestId = ++materialsState.requestId;
   const list = byId("materials-list");
-  list.replaceChildren();
-  for (const id of ["materials-error", "materials-empty", "materials-pagination", "new-material", "open-question", "materials-stats"]) {
-    byId(id).hidden = true;
+  if (!refresh) {
+    list.replaceChildren();
+    for (const id of ["materials-error", "materials-empty", "materials-pagination", "new-material", "open-question", "materials-stats"]) {
+      byId(id).hidden = true;
+    }
+    byId("materials-loading").hidden = false;
   }
-  byId("materials-loading").hidden = false;
   try {
     const page = materialsState.page;
     const query = pageQuery(materialsState.filters, page);
@@ -82,8 +95,16 @@ async function loadMaterials() {
     byId("materials-previous").disabled = page === 0;
     byId("materials-next").disabled = !hasNext;
     byId("materials-page-label").textContent = `第 ${page + 1} 页`;
+    if (items.some((item) => ["pending", "indexing"].includes(item.index_status))) {
+      materialsState.refreshTimer = window.setTimeout(() => void loadMaterials(true), 2500);
+    }
   } catch (error) {
     if (requestId !== materialsState.requestId) return;
+    list.replaceChildren();
+    byId("materials-stats").hidden = true;
+    byId("materials-pagination").hidden = true;
+    byId("new-material").hidden = true;
+    byId("open-question").hidden = true;
     byId("materials-error-message").textContent = error.message;
     byId("materials-error").hidden = false;
   } finally {
@@ -106,17 +127,36 @@ function materialRow(material) {
   row.querySelector(".resource-file").textContent = material.file_name
     ? `${material.file_name} · ${formatBytes(material.file_size)}`
     : "暂无附件";
+  const status = row.querySelector(".index-status");
+  status.textContent = indexLabels[material.index_status];
+  status.dataset.status = material.index_status;
+  status.hidden = !material.file_name;
   const buttons = row.querySelector(".resource-actions");
   if (material.file_name) {
     buttons.append(actionButton("下载", "secondary", (event) => void downloadMaterial(material, event.currentTarget)));
   }
   if (material.can_manage) {
+    if (material.index_status === "failed") {
+      buttons.append(actionButton("重试索引", "secondary", (event) => void retryIndex(material, event.currentTarget)));
+    }
     buttons.append(
       actionButton("编辑资料", "secondary", () => openMaterialEditor(material)),
       actionButton("删除资料", "text-danger", () => confirmMaterialDeletion(material)),
     );
   }
   return row;
+}
+
+async function retryIndex(material, button) {
+  await lockAction(button, async () => {
+    try {
+      await request(`${materialsEndpoint()}/${material.id}/reindex`, { method: "POST" });
+      message("materials-notice", "已重新安排索引。", "success");
+      await loadMaterials();
+    } catch (error) {
+      if (state.user) message("materials-notice", error.message, "error");
+    }
+  });
 }
 
 async function downloadMaterial(material, button) {
@@ -246,6 +286,7 @@ for (const [dialog, cancel] of [
 
 function resetAnswer() {
   message("question-error");
+  message("answer-index-notice");
   byId("question-result").hidden = true;
   byId("answer-sources").hidden = true;
   byId("answer-text").textContent = "";
@@ -308,6 +349,7 @@ byId("question-form").addEventListener("submit", async (event) => {
         body: { question },
       });
       byId("answer-text").textContent = result.answer;
+      message("answer-index-notice", result.index_notice || "");
       byId("answer-citations").replaceChildren(...result.citations.map(renderCitation));
       byId("answer-sources").hidden = !result.citations.length;
       byId("question-result").hidden = false;

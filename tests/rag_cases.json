@@ -1,0 +1,35 @@
+{
+  "texts": {
+    "note": "我的数据库课程复习代号是松塔314，请用它查找错题本。",
+    "memo": "周末去植物园看樱花，记得带上相机。",
+    "lock": "事务可以通过行级锁控制并发。学生争抢最后一个名额时，先用 SELECT FOR UPDATE 锁定课程行，再检查剩余容量，防止两人都选课成功。",
+    "lab": "实验数据集标签 QZ719 表示乙组。"
+  },
+  "cases": [
+    {"question": "什么是 BCNF？", "expected": ["lesson"]},
+    {"question": "什么是bcnf", "expected": ["lesson"]},
+    {"question": "示例中哪条依赖违反 BCNF，为什么？", "expected": ["lesson"]},
+    {"question": "结合课件和我的笔记，解释 BCNF 与 3NF 的区别，告诉我复习代号。", "expected": ["lesson", "note"]},
+    {"question": "我的复习代号是什么？", "expected": ["note"]},
+    {"question": "我的笔记里写的松塔314是什么意思？", "expected": ["note"]},
+    {"question": "教师能决定课程吗？", "expected": ["lesson"]},
+    {"question": "超键怎么判断？", "expected": ["lesson"]},
+    {"question": "候选键是什么？", "expected": ["lesson"]},
+    {"question": "讲讲选课表示例", "expected": ["lesson"]},
+    {"question": "为什么老师不能唯一确定具体是哪位同学？", "expected": ["lesson"]},
+    {"question": "怎样保证同时抢最后一个名额时只有一个人成功？", "expected": ["lock"]},
+    {"question": "行锁原理", "expected": ["lock"]},
+    {"question": "实验用的 QZ719 代表什么？", "expected": ["lab"]},
+    {"question": "考试在几月几号？", "expected": []},
+    {"question": "考试时间是什么时候？", "expected": []},
+    {"question": "数据库期末考哪天举行？", "expected": []},
+    {"question": "今天会下雨吗？", "expected": []},
+    {"question": "火星离地球多远？", "expected": []},
+    {"question": "什么是 TCP？", "expected": []},
+    {"question": "什么是数据库事务？", "expected": ["lock"]},
+    {"question": "周末去哪里看花？", "expected": ["memo"]},
+    {"question": "什么是 3NF？", "expected": ["lesson"]},
+    {"question": "讲讲 BCNF 和 3NF 的区别", "expected": ["lesson"]},
+    {"question": "如何求属性闭包？", "expected": ["lesson"]}
+  ]
+}

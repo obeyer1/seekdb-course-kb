@@ -198,6 +198,7 @@
           <span class="badge resource-badge"></span>
         </div>
         <p class="resource-file"></p>
+        <p class="index-status"></p>
       </div>
       <div class="resource-actions"></div>
     </article>
@@ -211,6 +212,7 @@
       <label id="material-file-label" for="material-file">选择文件</label>
       <input id="material-file" name="file" type="file" accept=".pdf,.docx,.pptx,.txt,.md" aria-describedby="material-file-help material-existing">
       <p id="material-file-help" class="form-help">支持 PDF、DOCX、PPTX、TXT 和 Markdown，每份最多 5 MiB。</p>
+      <p class="form-help">上传后可立即下载。后台完成索引后，资料才能用于问答。</p>
       <p id="material-existing" class="form-help" hidden></p>
       <p id="material-error" class="inline-error" role="alert" hidden></p>
       <div class="dialog-actions">
@@ -231,6 +233,7 @@
       <p id="question-loading" class="notice" role="status" hidden>正在检索资料并生成回答…</p>
       <section id="question-result" class="question-result" aria-labelledby="answer-heading" hidden>
         <h3 id="answer-heading">回答</h3>
+        <p id="answer-index-notice" class="form-help" hidden></p>
         <p id="answer-text" class="answer-text" aria-live="polite"></p>
         <section id="answer-sources" aria-labelledby="sources-heading" hidden>
           <h3 id="sources-heading">引用来源</h3>

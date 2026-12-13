@@ -73,8 +73,8 @@ def extract_chunks(file_name: str, data: bytes) -> list[str]:
             text = office_text(data, extension)
         else:
             return []
-    except (UnicodeError, PyPdfError, DefusedXmlException, ParseError, BadZipFile, KeyError, ValueError):
-        return []
+    except (UnicodeError, PyPdfError, DefusedXmlException, ParseError, BadZipFile, KeyError, ValueError) as exc:
+        raise ValueError("无法解析附件") from exc
 
     text = " ".join(text.split())[:MAX_TEXT_LENGTH]
     chunks = []

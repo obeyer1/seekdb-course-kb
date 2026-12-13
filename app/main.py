@@ -8,17 +8,19 @@ from fastapi.staticfiles import StaticFiles
 
 from app import auth, courses, enrollments, materials, rag
 from app.db import Database
+from app.indexing import indexing_worker
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     auth.jwt_secret()
-    yield
+    with indexing_worker():
+        yield
 
 
 app = FastAPI(
     title="SeekDB 智能课程管理与学习知识库",
-    version="0.2.1",
+    version="0.3.0",
     lifespan=lifespan,
 )
 app.include_router(auth.router)

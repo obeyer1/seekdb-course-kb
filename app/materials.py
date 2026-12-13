@@ -13,6 +13,7 @@ from pymysql.cursors import DictCursor
 from app.auth import CurrentUser
 from app.courses import PageOffset, PageSize, SearchText, lock_course, require_owner
 from app.db import Database, transaction
+from app.indexing import notify_indexer
 from app.material_access import material_visibility
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -24,7 +25,7 @@ FORMATS = {
     ".md": "text/markdown",
 }
 OFFICE_DOCUMENTS = {".docx": "word/document.xml", ".pptx": "ppt/presentation.xml"}
-MATERIAL_COLUMNS = "id, course_id, uploader_id, title, visibility, file_name, file_size, updated_at"
+MATERIAL_COLUMNS = "id, course_id, uploader_id, title, visibility, file_name, file_size, updated_at, index_status"
 NO_CACHE = {"Cache-Control": "private, no-store"}
 
 router = APIRouter(
@@ -43,6 +44,7 @@ class Material(BaseModel):
     visibility: Literal["course", "private"]
     file_name: str | None
     file_size: int | None
+    index_status: Literal["pending", "indexing", "ready", "no_text", "failed"]
     updated_at: datetime
     can_manage: bool
 
@@ -215,6 +217,7 @@ def create_material(course_id: int, db: Database, user: CurrentUser, title: Titl
             (course_id, user.id, title, visibility, *upload),
         )
         row = visible_material(cursor, course_id, cursor.lastrowid, user)
+    notify_indexer()
     return material_response(row, user)
 
 
@@ -239,10 +242,28 @@ def update_material(
                 """UPDATE materials SET title = %s, file_name = %s, media_type = %s,
                     file_size = %s, file_data = %s,
                     file_revision = file_revision + 1, indexed_revision = NULL,
+                    index_status = 'pending', index_token = NULL, index_started_at = NULL,
                     updated_at = CURRENT_TIMESTAMP WHERE id = %s""",
                 (title, *upload, material_id),
             )
         row = visible_material(cursor, course_id, material_id, user)
+    if upload is not None:
+        notify_indexer()
+    return material_response(row, user)
+
+
+@router.post("/{material_id}/reindex", response_model=Material, status_code=202)
+def retry_index(course_id: int, material_id: int, db: Database, user: CurrentUser):
+    with transaction(db) as cursor:
+        require_course_access(cursor, course_id, user)
+        row = visible_material(cursor, course_id, material_id, user)
+        require_manage(row, user)
+        if row["index_status"] != "failed":
+            raise HTTPException(status_code=409, detail="仅索引失败的资料可以重试")
+        cursor.execute("UPDATE materials SET index_status = 'pending', indexed_revision = NULL WHERE id = %s",
+                       (material_id,))
+        row = visible_material(cursor, course_id, material_id, user)
+    notify_indexer()
     return material_response(row, user)
 
 

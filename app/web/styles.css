@@ -277,6 +277,10 @@ dialog h2 { font-size: 1.3rem; }
 .resource-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .resource-title { font-size: 1.1rem; overflow-wrap: anywhere; }
 .resource-file { margin-top: .35rem; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.index-status { margin-top: .3rem; font-size: .875rem; color: var(--muted); }
+.index-status[data-status="ready"] { color: #205a43; }
+.index-status[data-status="failed"] { color: var(--danger); }
+#answer-index-notice { margin-bottom: .65rem; }
 .resource-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
 .form-help { color: var(--muted); font-size: .875rem; margin-top: .4rem; overflow-wrap: anywhere; }
 #delete-material-message { margin-top: .85rem; overflow-wrap: anywhere; }

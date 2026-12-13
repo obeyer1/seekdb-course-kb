@@ -1,6 +1,6 @@
 # 基于 SeekDB 的智能课程管理与学习知识库系统
 
-课程实验题目二。当前版本提供 FastAPI 后端、SeekDB 五张业务表，以及登录、教师课程管理、学生选退课与课程资料管理。教师和学生可以在浏览器打开课程工作台操作，接口也可通过 Swagger 调试。课程问答使用本机中文 Embedding、SeekDB 和 DeepSeek。
+课程实验题目二。当前版本提供 FastAPI 后端、SeekDB 五张业务表，以及登录、教师课程管理、学生选退课与课程资料管理。教师和学生可以在浏览器打开课程工作台操作，接口也可通过 Swagger 调试。资料上传后在本机建立索引。课程问答在 SeekDB 中结合向量和关键词检索，再由 DeepSeek 根据匹配的授权片段生成带引用的回答。
 
 开发过程、数据关系、接口和事务设计见 [开发文档](docs/development.md)。
 
@@ -26,7 +26,7 @@ export COURSE_KB_JWT_SECRET="$(python -c 'import secrets; print(secrets.token_ur
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-创建账号时终端会提示输入两次密码。生成的签名密钥仅在当前 shell 有效，重启时换密钥会使旧令牌失效。初始化会创建 `course_kb` 数据库，重复执行会保留已有记录，并补齐旧版资料表缺失的文件列。
+创建账号时终端会提示输入两次密码。生成的签名密钥仅在当前 shell 有效，重启时换密钥会使旧令牌失效。初始化会创建 `course_kb` 数据库，重复执行会保留已有记录，并补齐旧版资料表缺失的文件、版本和索引状态字段。
 
 默认连接本机 SeekDB 的 2881 端口。应用在没有设置环境变量时尝试用 `root` 和空密码连接。如果现有实例配置了密码，请在初始化和启动前设置同一组连接参数：
 
@@ -78,22 +78,43 @@ python -m app.manage init-db &&
 
 ### 课程问答（RAG）
 
-1. 用已有的数据库连接配置运行 `python -m app.manage init-db`，给旧库补上资料版本字段。
-2. 在启动 FastAPI 的进程中配置 `DEEPSEEK_API_KEY`。已建立本机忽略文件 `.env.deepseek` 时，可以在仓库根目录运行：
+**从旧版升级时**，先停止旧服务，在原数据库连接环境中执行一次 `python -m app.manage init-db`，再启动新版。已有的有效分块会复用，尚未处理的附件由后台补齐。无需重传资料、单独启动任务进程或配置额外的消息队列。
 
-   ```sh
-   python -m uvicorn app.main:app --env-file .env.deepseek --host 127.0.0.1 --port 8000
-   ```
-
-3. 第一次运行需联网下载 384 维本机模型，模型缓存保存在 `.seekdb/models`。要提前下载并确认模型能运行，可以执行：
+1. 首次处理资料需要联网下载 384 维多语言 MiniLM 模型，缓存位于 `.seekdb/models`。建议在演示前运行下面的命令，确认输出为 `384`。
 
    ```sh
    python -c 'import json; from app.embeddings import embed_texts; print(len(json.loads(embed_texts(["课程资料"])[0])))'
    ```
 
-4. 学生选课后，打开该课的「课程资料 → 课程问答」。用演示课件和个人笔记提问，检查回答里的引用序号和下方来源。密钥由后端读取，只有问题和本次检索匹配的授权片段交给 DeepSeek。
+2. 在 FastAPI 进程中配置 `DEEPSEEK_API_KEY`。如果已经把密钥保存在本机忽略文件 `.env.deepseek`，可用下面的命令启动服务。后台索引由 FastAPI 随服务启动，建立索引不需要 DeepSeek 密钥。
 
-可把 [BCNF 示例讲义](examples/bcnf-lesson.md) 作为教师公共资料上传，然后问「什么是 BCNF？」或「示例中哪条依赖违反 BCNF，为什么？」。
+   ```sh
+   python -m uvicorn app.main:app --env-file .env.deepseek --host 127.0.0.1 --port 8000
+   ```
+
+3. 教师上传 [BCNF 示例讲义](examples/bcnf-lesson.md)。学生选课后，可以再上传一份写有“我的复习代号是松塔314”的私人笔记。文件上传后即可下载，当前页有待处理的资料时会自动刷新状态。
+4. 学生从「课程资料 → 课程问答」提问。先问“什么是 BCNF？”，再问“结合课件和我的笔记，解释 BCNF 与 3NF 的区别，并告诉我复习代号”。检查引用里的资料名称、范围和原文。换另一位学生提问，应看不到前一位学生的代号。
+
+| 资料状态 | 如何处理 |
+| --- | --- |
+| 等待建立索引 / 正在建立索引 | 可以继续使用工作台。等目标资料就绪后再提问 |
+| 可用于问答 | 已完成本机解析和向量化 |
+| 未提取到文字 | 可下载原文件。扫描件可替换成带文字层的 PDF 或 UTF-8 文本 |
+| 索引失败 | 上传者可检查文件和本机模型后点击「重试索引」，或替换附件 |
+
+问答只检索已就绪的教师公共资料和本人私人资料。部分资料尚未就绪时，页面会提示本次回答的覆盖范围。没有相关片段时直接返回提示，不调用 DeepSeek。每份附件最多索引 6 万字符，PDF 最多处理前 100 页，暂不支持 OCR。
+
+### 检索回归测试
+
+在已激活的虚拟环境中执行。第一条命令只运行本地规则测试。后两条命令安装测试客户端并启用真实 SeekDB 和本机向量模型的集成测试。
+
+```sh
+python -m unittest tests.test_retrieval -v
+uv pip install "httpx2==2.18.1"
+COURSE_KB_TEST_SEEKDB=1 python -m unittest discover -v
+```
+
+集成测试使用当前数据库连接配置，创建随机命名的 `course_kb_test_*` 临时库，结束时删除该库。测试账号需有建库和删库权限。测试模拟 DeepSeek 响应，不需要 API Key。样题和预期来源见 [检索评测集](tests/rag_cases.json)，测量方法和结果见[开发文档第 09 节](docs/development.md#09-带资料权限的课程问答)。
 
 ## 接口验证
 
