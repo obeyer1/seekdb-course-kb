@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS users (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     username VARCHAR(64) NOT NULL UNIQUE,
     password_hash VARCHAR(128) NOT NULL,
+    auth_version BIGINT NOT NULL DEFAULT 0,
     display_name VARCHAR(80) NOT NULL,
     role VARCHAR(16) NOT NULL,
     CHECK (role IN ('teacher', 'student'))

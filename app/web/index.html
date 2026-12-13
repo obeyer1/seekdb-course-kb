@@ -7,6 +7,7 @@
   <title>课程工作台</title>
   <link rel="stylesheet" href="/assets/styles.css">
   <script src="/assets/app.js" defer></script>
+  <script src="/assets/account.js" defer></script>
   <script src="/assets/materials.js" defer></script>
 </head>
 <body>
@@ -22,6 +23,7 @@
     <section class="login-panel" aria-labelledby="login-title">
       <form id="login-form" class="login-form" method="post" action="/auth/login">
         <h2 id="login-title">登录课程工作台</h2>
+        <p id="login-notice" class="notice" role="status" hidden></p>
         <label for="username">用户名</label>
         <input id="username" name="username" autocomplete="username" minlength="3" maxlength="64" required>
         <label for="password">密码</label>
@@ -35,10 +37,11 @@
   <div id="workspace" class="workspace" hidden>
     <aside class="sidebar" aria-label="工作台导航">
       <div class="brand"><span class="brand-icon" aria-hidden="true"></span>课程工作台</div>
-      <nav id="workspace-nav" class="navigation" aria-label="课程">
+      <nav id="workspace-nav" class="navigation" aria-label="工作台">
         <button id="teacher-nav" type="button" class="nav-button" data-view="teaching" hidden>课程管理</button>
         <button id="catalog-nav" type="button" class="nav-button" data-view="catalog" hidden>课程列表</button>
         <button id="enrolled-nav" type="button" class="nav-button" data-view="enrolled" hidden>我的课程</button>
+        <button id="account-settings" type="button" class="nav-button" aria-haspopup="dialog">个人设置</button>
       </nav>
       <div class="account">
         <div class="account-details">
@@ -155,6 +158,44 @@
       </section>
     </main>
   </div>
+
+  <dialog id="account-dialog" aria-labelledby="account-heading">
+    <h2 id="account-heading">个人设置</h2>
+    <p class="account-identity"><strong id="settings-username"></strong><span id="settings-role"></span></p>
+    <div class="settings-options" role="group" aria-label="设置选项">
+      <button id="profile-option" type="button" aria-pressed="true" aria-controls="profile-form">个人信息</button>
+      <button id="password-option" type="button" aria-pressed="false" aria-controls="password-form">修改密码</button>
+    </div>
+    <form id="profile-form" method="dialog">
+      <label for="display-name">显示名称</label>
+      <input id="display-name" name="display_name" required maxlength="80" autocomplete="nickname" autofocus
+             aria-describedby="display-name-help">
+      <p id="display-name-help" class="form-help">显示名称用于工作台和课程页面，修改后仍用原用户名登录。</p>
+      <p id="profile-error" class="inline-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="button secondary settings-cancel">取消</button>
+        <button id="profile-submit" type="submit" class="button primary">保存修改</button>
+      </div>
+    </form>
+    <form id="password-form" method="dialog" hidden>
+      <input type="text" name="username" autocomplete="username" readonly hidden>
+      <label for="current-password">原密码</label>
+      <input type="password" id="current-password" name="current_password" autocomplete="current-password"
+             required maxlength="128">
+      <label for="new-password">新密码</label>
+      <input type="password" id="new-password" name="new_password" autocomplete="new-password"
+             required minlength="8" maxlength="128" aria-describedby="password-help">
+      <p id="password-help" class="form-help">请输入 8–128 个字符，须与原密码不同。</p>
+      <label for="confirm-password">确认新密码</label>
+      <input type="password" id="confirm-password" autocomplete="new-password" required maxlength="128">
+      <p class="form-help">修改成功后，所有设备都需要重新登录。</p>
+      <p id="password-error" class="inline-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="button secondary settings-cancel">取消</button>
+        <button id="password-submit" type="submit" class="button primary">确认修改密码</button>
+      </div>
+    </form>
+  </dialog>
 
   <template id="course-template">
     <article class="course-card">

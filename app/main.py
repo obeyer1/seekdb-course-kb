@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pymysql
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,7 +22,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="SeekDB 智能课程管理与学习知识库",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
 )
 app.include_router(auth.router)
@@ -46,6 +48,19 @@ def workspace():
         },
     )
 
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # Validation errors may contain the raw input, including credentials.
+    if request.url.path.startswith("/auth/"):
+        messages = {
+            "/auth/me/password": "请提交原密码和 8–128 个字符的新密码",
+            "/auth/me": "只允许修改显示名称，长度为 1–80 个字符",
+        }
+        return JSONResponse(status_code=422, headers={"Cache-Control": "no-store"},
+                            content={"detail": messages.get(request.url.path, "请检查用户名和密码格式")})
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.exception_handler(pymysql.OperationalError)

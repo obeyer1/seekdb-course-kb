@@ -48,8 +48,9 @@ class RequestError extends Error {
 
 async function request(path, { method = "GET", body, authenticated = true, download = false } = {}) {
   const headers = new Headers({ Accept: "application/json" });
-  if (authenticated && state.token) {
-    headers.set("Authorization", `Bearer ${state.token}`);
+  const token = state.token;
+  if (authenticated && token) {
+    headers.set("Authorization", `Bearer ${token}`);
   }
   const json = body !== undefined && !(body instanceof FormData);
   if (json) {
@@ -70,8 +71,8 @@ async function request(path, { method = "GET", body, authenticated = true, downl
       : typeof data?.detail === "string" ? data.detail
       : response.status === 422 ? "请检查输入内容是否符合要求。"
       : "操作失败，请稍后重试。";
-    if (authenticated && response.status === 401) {
-      showLogin("登录已过期，请重新登录。");
+    if (authenticated && response.status === 401 && token === state.token) {
+      showLogin(message);
     }
     throw new RequestError(response.status, message);
   }
@@ -96,10 +97,12 @@ function showLogin(error = "") {
   sessionStorage.removeItem(sessionKey);
   byId("course-dialog").close();
   byId("confirm-dialog").close();
+  closeAccountSettings();
   closeMaterials();
   byId("workspace").hidden = true;
   byId("login-form").reset();
   byId("login-view").hidden = false;
+  message("login-notice");
   message("login-error", error);
   byId("username").focus();
 }
@@ -312,6 +315,7 @@ byId("login-form").addEventListener("submit", async (event) => {
   const form = new FormData(event.currentTarget);
   await lockAction(byId("login-submit"), async () => {
     message("login-error");
+    message("login-notice");
     try {
       const result = await request("/auth/login", {
         method: "POST",

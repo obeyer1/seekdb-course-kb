@@ -1,20 +1,18 @@
 """Opt-in tests against a randomly named, short-lived SeekDB database. No online LLM."""
 import json
-import os
 import secrets
 import time
-import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from app import indexing, manage
+from app import indexing
 from app.auth import hash_password
-from app.db import connect
 from app.deepseek import INSUFFICIENT_ANSWER
 from app.document_text import extract_chunks
 from app.main import app
+from tests.seekdb_case import SeekDBTestCase
 
 LESSON = Path(__file__).resolve().parents[1] / "examples" / "bcnf-lesson.md"
 
@@ -24,31 +22,10 @@ def cite_all(payload, key):
     return json.dumps({"answer": "测试", "citations": [s["id"] for s in sources]})
 
 
-@unittest.skipUnless(os.getenv("COURSE_KB_TEST_SEEKDB") == "1", "需显式启用临时 SeekDB 测试")
-class RagSeekDBTest(unittest.TestCase):
+class RagSeekDBTest(SeekDBTestCase):
     @classmethod
     def setUpClass(cls):
-        from fastapi.testclient import TestClient
-
-        name = "course_kb_test_" + secrets.token_hex(8)
-        with connect(None) as db, db.cursor() as cursor:
-            cursor.execute(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4")
-
-        def cleanup():
-            with connect(None) as db, db.cursor() as cursor:
-                cursor.execute(f"DROP DATABASE `{name}`")
-
-        cls.addClassCleanup(cleanup)
-        cls.database = staticmethod(lambda: connect(name))
-        for module in ("app.db", "app.indexing", "app.manage"):
-            cls.enterClassContext(patch(f"{module}.connect", lambda database=name: connect(database)))
-        cls.enterClassContext(patch.object(manage, "DATABASE_NAME", name))
-        cls.enterClassContext(patch.dict(os.environ, COURSE_KB_JWT_SECRET=secrets.token_hex(32),
-                                        DEEPSEEK_API_KEY="test-only"))
-        manage.init_db()
-        # Without a lifespan context the queue can be advanced one job at a time.
-        cls.client = TestClient(app)
-        cls.addClassCleanup(cls.client.close)
+        super().setUpClass()
         password = secrets.token_hex(12)
         with cls.database() as db, db.cursor() as cursor:
             digest = hash_password(password)

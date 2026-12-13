@@ -6,7 +6,7 @@ from time import monotonic, sleep
 import pymysql
 from pydantic import TypeAdapter, ValidationError
 
-from app.auth import Username, hash_password
+from app.auth import DisplayName, Username, hash_password
 from app.db import DATABASE_NAME, connect
 
 SCHEMA_FILE = Path(__file__).resolve().parents[1] / "sql" / "schema.sql"
@@ -47,6 +47,9 @@ def init_db() -> None:
         for statement in SCHEMA_FILE.read_text(encoding="utf-8").split(";"):
             if statement.strip():
                 cursor.execute(statement)
+        cursor.execute("SHOW COLUMNS FROM users LIKE 'auth_version'")
+        if cursor.fetchone() is None:
+            cursor.execute("ALTER TABLE users ADD COLUMN auth_version BIGINT NOT NULL DEFAULT 0")
         cursor.execute("SHOW COLUMNS FROM materials")
         existing_columns = {row["Field"] for row in cursor.fetchall()}
         additions = [
@@ -75,9 +78,10 @@ def create_user(username: str, role: str, display_name: str) -> None:
         username = TypeAdapter(Username).validate_python(username)
     except ValidationError as exc:
         raise SystemExit("用户名须为 3–64 个小写字母、数字或 ._-") from exc
-    display_name = display_name.strip()
-    if not 1 <= len(display_name) <= 80:
-        raise SystemExit("显示名称须为 1–80 个字符。")
+    try:
+        display_name = TypeAdapter(DisplayName).validate_python(display_name)
+    except ValidationError as exc:
+        raise SystemExit("显示名称须为 1–80 个字符。") from exc
     password = getpass("密码（8–128 字符）: ")
     if not 8 <= len(password) <= 128:
         raise SystemExit("密码须为 8–128 个字符。")
