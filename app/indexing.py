@@ -5,8 +5,9 @@ from contextlib import contextmanager
 from threading import Event, Thread
 
 from app.db import connect, transaction
-from app.document_text import extract_chunks
+from app.document_text import Document, document_text
 from app.embeddings import embed_texts
+from app.material_access import active_enrollment
 
 logger = logging.getLogger("uvicorn.error")
 _wakeup = Event()
@@ -28,26 +29,31 @@ def notify_indexer() -> None:
 
 
 def _release(cursor, material_id: int) -> None:
-    """Return an inaccessible attachment to the queue under the course lock."""
+    """Return an inaccessible attachment to the queue while holding its row lock."""
     cursor.execute(
         """UPDATE materials SET index_status = 'pending', index_token = NULL,
                   index_started_at = NULL WHERE id = %s""", (material_id,),
     )
 
 
+def _lock_uploader(cursor, job: dict) -> bool:
+    # Order matches private material edits: enrollment, material, then chunks.
+    return job["visibility"] == "course" or active_enrollment(
+        cursor, job["course_id"], job["uploader_id"], lock=True,
+    )
+
+
 def claim_attachment() -> dict | None:
     with connect() as db, transaction(db) as cursor:
         cursor.execute(
-            f"""SELECT m.id, m.course_id, m.file_revision {ATTACHMENTS}
+            f"""SELECT m.id, m.course_id, m.uploader_id, m.visibility, m.file_revision {ATTACHMENTS}
                 WHERE {CLAIMABLE} AND m.file_name IS NOT NULL AND m.file_data IS NOT NULL
                   AND {AUTHORIZED} ORDER BY m.id LIMIT 1"""
         )
         job = cursor.fetchone()
-        if not job:
+        if not job or not _lock_uploader(cursor, job):
             return None
 
-        # Serialize with replacement/withdrawal only for the short claim and publish steps.
-        cursor.execute("SELECT id FROM courses WHERE id = %s FOR UPDATE", (job["course_id"],))
         token = secrets.token_hex(16)
         cursor.execute(
             f"""UPDATE materials SET index_status = 'indexing', index_token = %s,
@@ -68,18 +74,19 @@ def claim_attachment() -> dict | None:
         return {**job, **attachment, "token": token}
 
 
-def publish(job: dict, chunks: list[str], vectors: dict[str, str]) -> None:
+def publish(job: dict, chunks: list[str], vectors: dict[str, str],
+            indexed_document: str | None = None) -> None:
     with connect() as db, transaction(db) as cursor:
-        cursor.execute("SELECT id FROM courses WHERE id = %s FOR UPDATE", (job["course_id"],))
+        allowed = _lock_uploader(cursor, job)
         cursor.execute(
-            f"""SELECT {AUTHORIZED} AS allowed {ATTACHMENTS}
-                WHERE m.id = %s AND m.file_revision = %s AND m.index_token = %s""",
+            """SELECT id FROM materials
+               WHERE id = %s AND file_revision = %s AND index_token = %s FOR UPDATE""",
             (job["id"], job["file_revision"], job["token"]),
         )
-        current = cursor.fetchone()
-        if not current:
+        if not cursor.fetchone():
             return
-        if not current["allowed"]:
+        cursor.execute(f"SELECT 1 {ATTACHMENTS} WHERE m.id = %s AND {AUTHORIZED}", (job["id"],))
+        if not allowed or not cursor.fetchone():
             _release(cursor, job["id"])
             return
         cursor.execute("DELETE FROM document_chunks WHERE material_id = %s", (job["id"],))
@@ -89,9 +96,9 @@ def publish(job: dict, chunks: list[str], vectors: dict[str, str]) -> None:
                 [(job["id"], pos, text, vectors[text]) for pos, text in enumerate(chunks)],
             )
         cursor.execute(
-            """UPDATE materials SET indexed_revision = file_revision, index_status = %s,
+            """UPDATE materials SET indexed_revision = file_revision, indexed_document = %s, index_status = %s,
                       index_token = NULL, index_started_at = NULL WHERE id = %s""",
-            ("ready" if chunks else "no_text", job["id"]),
+            (indexed_document, "ready" if chunks else "no_text", job["id"]),
         )
 
 
@@ -100,10 +107,11 @@ def index_next() -> bool:
     if not job:
         return False
     try:
-        chunks = extract_chunks(job["file_name"], job["file_data"])
+        document = Document(*document_text(job["file_name"], job["file_data"]))
+        chunks = document.chunks()
         unique = list(dict.fromkeys(chunks))
         vectors = dict(zip(unique, embed_texts(unique), strict=True)) if unique else {}
-        publish(job, chunks, vectors)
+        publish(job, chunks, vectors, document.serialize() if chunks else None)
     except Exception as exc:
         # Never log attachment contents or model inputs.
         logger.warning("资料 %s 索引失败 (%s)", job["id"], type(exc).__name__)

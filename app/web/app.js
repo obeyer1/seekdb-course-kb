@@ -46,8 +46,8 @@ class RequestError extends Error {
   }
 }
 
-async function request(path, { method = "GET", body, authenticated = true, download = false } = {}) {
-  const headers = new Headers({ Accept: "application/json" });
+async function request(path, { method = "GET", body, authenticated = true, download = false, stream = false, signal } = {}) {
+  const headers = new Headers({ Accept: stream ? "text/event-stream" : "application/json" });
   const token = state.token;
   if (authenticated && token) {
     headers.set("Authorization", `Bearer ${token}`);
@@ -59,11 +59,12 @@ async function request(path, { method = "GET", body, authenticated = true, downl
 
   let response;
   try {
-    response = await fetch(path, { method, headers, body: json ? JSON.stringify(body) : body });
+    response = await fetch(path, { method, headers, signal, body: json ? JSON.stringify(body) : body });
   } catch {
     throw new RequestError(0, "无法连接课程服务，请稍后重试。");
   }
 
+  if (response.ok && stream) return response.body;
   if (response.ok && download) return response.blob();
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {

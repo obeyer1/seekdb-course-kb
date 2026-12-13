@@ -9,6 +9,11 @@ def hit(mid=1, pos=0, text="函数依赖和候选键", *, distance=0.25, matched
 
 
 class RetrievalTest(unittest.TestCase):
+    def test_compound_question_keeps_final_request(self):
+        terms = keyword_weights("请分别给出 BCNF 的定义、选课表中“教师 → 课程”违规的原因和具体拆表方案，并告诉我笔记里的复习代号。")
+        self.assertEqual(len(terms), MAX_TERMS)
+        self.assertTrue({"bcnf", "定义", "复习", "习代", "代号"}.issubset(terms))
+
     def test_mixed_terms_and_aliases(self):
         weights = keyword_weights("什么是 ＢＣＮＦ、3NF 和行级锁？")
         self.assertEqual(weights, {"bcnf": 3, "3nf": 3, "行锁": 1})

@@ -10,6 +10,7 @@
     {"question": "什么是bcnf", "expected": ["lesson"]},
     {"question": "示例中哪条依赖违反 BCNF，为什么？", "expected": ["lesson"]},
     {"question": "结合课件和我的笔记，解释 BCNF 与 3NF 的区别，告诉我复习代号。", "expected": ["lesson", "note"]},
+    {"question": "请分别给出 BCNF 的定义、选课表中“教师 → 课程”违规的原因和具体拆表方案，并告诉我笔记里的复习代号。", "expected": ["lesson", "note"]},
     {"question": "我的复习代号是什么？", "expected": ["note"]},
     {"question": "我的笔记里写的松塔314是什么意思？", "expected": ["note"]},
     {"question": "教师能决定课程吗？", "expected": ["lesson"]},

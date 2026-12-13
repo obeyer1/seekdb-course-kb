@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS materials (
     file_data MEDIUMBLOB,
     file_revision BIGINT NOT NULL DEFAULT 1,
     indexed_revision BIGINT,
+    indexed_document MEDIUMTEXT,
     index_status VARCHAR(16) NOT NULL DEFAULT 'pending',
     index_token CHAR(32),
     index_started_at DATETIME,
@@ -62,4 +63,18 @@ CREATE TABLE IF NOT EXISTS document_chunks (
     CHECK (position >= 0),
     UNIQUE (material_id, position),
     FOREIGN KEY (material_id) REFERENCES materials(id)
+);
+
+CREATE TABLE IF NOT EXISTS qa_history (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    student_id BIGINT NOT NULL,
+    course_id BIGINT NOT NULL,
+    question VARCHAR(500) NOT NULL,
+    answer TEXT NOT NULL,
+    index_notice VARCHAR(255),
+    source_refs TEXT NOT NULL,
+    citation_numbers VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id, course_id) REFERENCES enrollments(student_id, course_id),
+    INDEX idx_qa_student_course (student_id, course_id, id)
 );

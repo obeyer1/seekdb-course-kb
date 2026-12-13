@@ -11,10 +11,11 @@ from pydantic import BaseModel
 from pymysql.cursors import DictCursor
 
 from app.auth import CurrentUser
-from app.courses import PageOffset, PageSize, SearchText, lock_course, require_owner
+from app.courses import PageOffset, PageSize, SearchText
 from app.db import Database, transaction
+from app.document_text import DOCUMENT_COLUMNS, MAX_TEXT_LENGTH, Document
 from app.indexing import notify_indexer
-from app.material_access import material_visibility
+from app.material_access import material_visibility, require_course_access
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
 FORMATS = {
@@ -93,26 +94,14 @@ def clean_title(title: str) -> str:
     return title
 
 
-def require_course_access(cursor: DictCursor, course_id: int, user: CurrentUser) -> None:
-    course = lock_course(cursor, course_id)
-    if user.role == "teacher":
-        require_owner(course, user)
-        return
-    cursor.execute(
-        "SELECT 1 FROM enrollments WHERE student_id = %s AND course_id = %s AND active = TRUE",
-        (user.id, course_id),
-    )
-    if cursor.fetchone() is None:
-        raise HTTPException(status_code=403, detail="选课后才能访问该课程的资料")
-
-
 def visible_material(
-    cursor: DictCursor, course_id: int, material_id: int, user: CurrentUser, *, download: bool = False,
+    cursor: DictCursor, course_id: int, material_id: int, user: CurrentUser, *, download: bool = False, lock: bool = False,
 ) -> dict:
     condition = material_visibility(user)
     columns = "file_name, media_type, file_data" if download else MATERIAL_COLUMNS
     cursor.execute(
-        f"SELECT {columns} FROM materials m WHERE m.course_id = %s AND m.id = %s AND {condition}",
+        f"SELECT {columns} FROM materials m WHERE m.course_id = %s AND m.id = %s AND {condition}"
+        + (" FOR UPDATE" if lock else ""),
         (course_id, material_id, user.id),
     )
     row = cursor.fetchone()
@@ -168,7 +157,7 @@ def material_results(
         clauses.append("m.visibility = %s")
         params.append(filters.visibility)
     matching = " FROM materials m WHERE " + " AND ".join(clauses)
-    with transaction(db) as cursor:
+    with transaction(db, snapshot=True) as cursor:
         require_course_access(cursor, course_id, user)
         cursor.execute(
             f"SELECT {MATERIAL_COLUMNS}{matching} ORDER BY m.id DESC LIMIT %s OFFSET %s",
@@ -209,7 +198,7 @@ def create_material(course_id: int, db: Database, user: CurrentUser, title: Titl
     upload = read_file(file)
     visibility = "course" if user.role == "teacher" else "private"
     with transaction(db) as cursor:
-        require_course_access(cursor, course_id, user)
+        require_course_access(cursor, course_id, user, write=True, creating=True)
         cursor.execute(
             """INSERT INTO materials
                 (course_id, uploader_id, title, visibility, file_name, media_type, file_size, file_data)
@@ -229,8 +218,8 @@ def update_material(
     title = clean_title(title)
     upload = read_file(file) if file is not None else None
     with transaction(db) as cursor:
-        require_course_access(cursor, course_id, user)
-        require_manage(visible_material(cursor, course_id, material_id, user), user)
+        require_course_access(cursor, course_id, user, write=True)
+        require_manage(visible_material(cursor, course_id, material_id, user, lock=True), user)
         if upload is None:
             cursor.execute(
                 "UPDATE materials SET title = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s",
@@ -241,7 +230,7 @@ def update_material(
             cursor.execute(
                 """UPDATE materials SET title = %s, file_name = %s, media_type = %s,
                     file_size = %s, file_data = %s,
-                    file_revision = file_revision + 1, indexed_revision = NULL,
+                    file_revision = file_revision + 1, indexed_revision = NULL, indexed_document = NULL,
                     index_status = 'pending', index_token = NULL, index_started_at = NULL,
                     updated_at = CURRENT_TIMESTAMP WHERE id = %s""",
                 (title, *upload, material_id),
@@ -255,8 +244,8 @@ def update_material(
 @router.post("/{material_id}/reindex", response_model=Material, status_code=202)
 def retry_index(course_id: int, material_id: int, db: Database, user: CurrentUser):
     with transaction(db) as cursor:
-        require_course_access(cursor, course_id, user)
-        row = visible_material(cursor, course_id, material_id, user)
+        require_course_access(cursor, course_id, user, write=True)
+        row = visible_material(cursor, course_id, material_id, user, lock=True)
         require_manage(row, user)
         if row["index_status"] != "failed":
             raise HTTPException(status_code=409, detail="仅索引失败的资料可以重试")
@@ -270,8 +259,8 @@ def retry_index(course_id: int, material_id: int, db: Database, user: CurrentUse
 @router.delete("/{material_id}", status_code=204)
 def delete_material(course_id: int, material_id: int, db: Database, user: CurrentUser):
     with transaction(db) as cursor:
-        require_course_access(cursor, course_id, user)
-        require_manage(visible_material(cursor, course_id, material_id, user), user)
+        require_course_access(cursor, course_id, user, write=True)
+        require_manage(visible_material(cursor, course_id, material_id, user, lock=True), user)
         cursor.execute("DELETE FROM document_chunks WHERE material_id = %s", (material_id,))
         cursor.execute("DELETE FROM materials WHERE id = %s", (material_id,))
     return Response(status_code=204)
@@ -279,7 +268,7 @@ def delete_material(course_id: int, material_id: int, db: Database, user: Curren
 
 @router.get("/{material_id}/download", response_class=Response)
 def download_material(course_id: int, material_id: int, db: Database, user: CurrentUser):
-    with transaction(db) as cursor:
+    with transaction(db, snapshot=True) as cursor:
         require_course_access(cursor, course_id, user)
         row = visible_material(cursor, course_id, material_id, user, download=True)
     if not row["file_name"] or row["file_data"] is None:
@@ -293,3 +282,40 @@ def download_material(course_id: int, material_id: int, db: Database, user: Curr
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(row['file_name'], safe='')}",
         },
     )
+
+
+class Passage(BaseModel):
+    location: str
+    before: str
+    highlight: str
+    after: str
+
+
+@router.get("/{material_id}/passage", response_model=Passage)
+def passage(course_id: int, material_id: int, db: Database, user: CurrentUser, response: Response,
+            file_revision: Annotated[int, Query(ge=1)], position: Annotated[int, Query(ge=0)],
+            sentence_start: Annotated[int | None, Query(ge=0, lt=MAX_TEXT_LENGTH)] = None,
+            sentence_end: Annotated[int | None, Query(gt=0, le=MAX_TEXT_LENGTH)] = None):
+    response.headers.update(NO_CACHE)
+    with transaction(db, snapshot=True) as cursor:
+        require_course_access(cursor, course_id, user)
+        cursor.execute(
+            f"""SELECT m.file_name, {DOCUMENT_COLUMNS}, m.file_revision, m.indexed_revision, m.index_status, d.content
+                FROM materials m LEFT JOIN document_chunks d ON d.material_id = m.id AND d.position = %s
+                WHERE m.course_id = %s AND m.id = %s AND {material_visibility(user)}""",
+            (position, course_id, material_id, user.id),
+        )
+        row = cursor.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="资料不存在")
+        if (row["file_revision"] != file_revision or row["indexed_revision"] != file_revision
+                or row["index_status"] != "ready"):
+            raise HTTPException(status_code=409, detail="引用资料已变化，请重新提问")
+        if not row["content"]:
+            raise HTTPException(status_code=404, detail="引用片段不存在")
+
+    try:
+        return Document.from_row(row).passage(row["file_name"], position, row["content"],
+                                               sentence_start, sentence_end)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail="无法定位这段原文，请下载附件查看") from exc

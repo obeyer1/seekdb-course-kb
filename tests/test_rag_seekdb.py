@@ -19,7 +19,8 @@ LESSON = Path(__file__).resolve().parents[1] / "examples" / "bcnf-lesson.md"
 
 def cite_all(payload, key):
     sources = json.loads(payload["messages"][1]["content"])["sources"]
-    return json.dumps({"answer": "测试", "citations": [s["id"] for s in sources]})
+    # One sentence from each retrieved context keeps the retrieval benchmark independent of sentence count.
+    return json.dumps({"answer": "测试" + "".join(f"[{s['sentences'][0]['id']}]" for s in sources)})
 
 
 class RagSeekDBTest(SeekDBTestCase):
@@ -209,3 +210,222 @@ class RagSeekDBTest(SeekDBTestCase):
 
         self.chat.side_effect = withdraw
         self.assertEqual(self.ask().status_code, 403)
+
+    def stream(self, headers=None):
+        response = self.client.post(self.course + "/ask/stream", headers=headers or self.alice,
+                                    json={"question": "什么是 BCNF？"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("text/event-stream", response.headers["content-type"])
+        self.assertIn("no-store", response.headers["cache-control"])
+        return [(name.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
+                for name, data in (block.split("\n") for block in response.text.strip().split("\n\n"))]
+
+    def test_multiple_sentences_from_one_lesson_survive_history(self):
+        lesson = LESSON.read_text(encoding="utf-8")
+        path = self.upload("讲义", lesson)
+        self.drain()
+
+        def respond(payload, key):
+            groups = json.loads(payload["messages"][1]["content"])["sources"]
+            sentences = [s for g in groups for s in g["sentences"]]
+            definition, split = [next(s["id"] for s in sentences if s["text"].startswith(prefix))
+                                 for prefix in ("关系模式满足 BCNF", "可以把它拆成")]
+            return json.dumps({"answer": f"定义[{definition}]拆表[{split}]再次引用定义[{definition}]"})
+
+        self.chat.side_effect = respond
+        result = self.ask("BCNF 的定义是什么？选课表应该如何拆表？").json()
+        self.assertEqual(result["answer"], "定义[1]拆表[2]再次引用定义[1]")
+        self.assertEqual([ref["number"] for ref in result["citations"]], [1, 2])
+        detail = f"{self.course}/questions/{result['history_id']}"
+        saved = self.client.get(detail, headers=self.alice).json()
+        self.assertEqual(saved["citations"], result["citations"])
+        self.assertEqual(saved["answer"], result["answer"])
+        for ref, line in zip(saved["citations"], (5, 15), strict=True):
+            params = {key: ref[key] for key in ("file_revision", "position", "sentence_start", "sentence_end")}
+            preview = self.client.get(path + "/passage", headers=self.alice, params=params).json()
+            expected = lesson.splitlines()[line - 1].split("。")[-2 if line == 5 else 0] + "。"
+            self.assertEqual(preview["location"], f"第 {line} 行")
+            self.assertEqual(preview["highlight"], expected)
+            self.assertEqual(ref["excerpt"], expected)
+            self.assertEqual(len(preview["before"]), ref["sentence_start"])
+            params["sentence_end"] -= 1
+            self.assertEqual(self.client.get(path + "/passage", headers=self.alice, params=params).status_code, 409)
+            del params["sentence_end"]
+            self.assertEqual(self.client.get(path + "/passage", headers=self.alice, params=params).status_code, 409)
+
+    def test_legacy_index_and_history_upgrade(self):
+        from app import manage
+
+        text = "BCNF 是一种范式。它比 3NF 更严格。"
+        path = self.upload("旧讲义", text)
+        self.drain()
+        result = self.ask().json()
+        old = {key: result["citations"][0][key] for key in
+               ("material_id", "file_revision", "visibility", "position", "context_start", "context_end")}
+        with self.database() as db, db.cursor() as cursor:
+            cursor.execute("UPDATE qa_history SET source_refs = %s WHERE id = %s",
+                           (json.dumps([old]), result["history_id"]))
+            cursor.execute("ALTER TABLE materials DROP COLUMN indexed_document")
+        manage.init_db()
+        manage.init_db()
+        history = self.course + "/questions/"
+        old_result = self.client.get(history + str(result["history_id"]), headers=self.alice).json()
+        self.assertIsNone(old_result["citations"][0]["sentence_start"])
+        self.assertEqual(old_result["citations"][0]["excerpt"], text)
+        params = {"file_revision": 1, "position": 0}
+        preview = self.client.get(path + "/passage", headers=self.alice, params=params).json()
+        self.assertEqual(preview["highlight"], text)
+        new = self.ask().json()
+        item = self.client.get(history + str(new["history_id"]), headers=self.alice).json()
+        self.assertEqual(item["citations"], new["citations"])
+        params.update(sentence_start=0, sentence_end=len("BCNF 是一种范式。"))
+        preview = self.client.get(path + "/passage", headers=self.alice, params=params).json()
+        self.assertEqual(preview["highlight"], "BCNF 是一种范式。")
+        self.assertEqual(preview["after"], "它比 3NF 更严格。")
+
+    def test_stream_history_and_passage(self):
+        from tests.test_stream import model_sse
+
+        path = self.upload("私有笔记", "\n BCNF 是一种范式。", self.alice)
+        self.drain()
+        history = self.course + "/questions"
+        data = model_sse(['{"answer":"一', '种范式。[1]","citations":[1]}'])
+        with patch("app.deepseek.urlopen", return_value=data):
+            events = self.stream()
+        self.assertEqual([name for name, _ in events], ["start", "delta", "delta", "done"])
+        result = events[-1][1]
+        self.assertEqual(result["answer"], "一种范式。[1]")
+        self.assertEqual("".join(d["text"] for name, d in events if name == "delta"), result["answer"])
+        detail = f"{history}/{result['history_id']}"
+        item = self.client.get(history, headers=self.alice).json()[0]
+        self.assertEqual(item["question"], "什么是 BCNF？")
+        self.assertEqual(set(item), {"id", "question", "created_at"})
+        self.assertEqual(self.client.get(detail, headers=self.alice).json()["citations"], result["citations"])
+        self.assertEqual(self.client.get(history, headers=self.bob).json(), [])
+        self.assertEqual(self.client.get(history, headers=self.teacher).status_code, 403)
+        self.assertEqual(self.client.get(history).status_code, 401)
+        self.assertEqual(self.client.get(detail, headers=self.bob).status_code, 404)
+        self.assertEqual(self.client.delete(detail, headers=self.bob).status_code, 404)
+        source = result["citations"][0]
+        url = f"{path}/passage?position={source['position']}&file_revision={source['file_revision']}"
+        preview = self.client.get(url, headers=self.alice).json()
+        self.assertEqual(preview["highlight"], "BCNF 是一种范式。")
+        self.assertEqual(preview["location"], "第 2 行")
+        self.assertEqual(self.client.get(url, headers=self.bob).status_code, 404)
+        self.client.put(path, headers=self.alice, data={"title": "新标题"})
+        self.assertEqual(self.client.get(detail, headers=self.alice).json()["citations"][0]["title"], "新标题")
+        self.client.delete(self.course + "/enrollment", headers=self.alice)
+        for route in (url, history, detail):
+            self.assertEqual(self.client.get(route, headers=self.alice).status_code, 403)
+        self.client.post(self.course + "/enrollment", headers=self.alice)
+        self.client.put(path, headers=self.alice, data={"title": "替换"}, files={"file": ("v2.md", "BCNF 新版")})
+        self.drain()
+        for route in (url, detail):
+            response = self.client.get(route, headers=self.alice)
+            self.assertEqual(response.status_code, 409)
+            self.assertNotIn("一种范式", response.text)
+        self.assertEqual(self.client.delete(detail, headers=self.alice).status_code, 204)
+        self.assertEqual(self.client.get(detail, headers=self.alice).status_code, 404)
+
+    def test_history_paging_abstention_and_course_boundary(self):
+        events = self.stream()
+        self.assertEqual([e[0] for e in events], ["start", "done"])
+        self.assertEqual(events[-1][1]["answer"], INSUFFICIENT_ANSWER)
+        self.ask("第二条")
+        history = self.course + "/questions"
+        self.assertEqual(self.client.get(history + "?limit=1", headers=self.alice).json()[0]["question"], "第二条")
+        older = self.client.get(history + "?limit=1&offset=1", headers=self.alice).json()
+        self.assertEqual(older[0]["id"], events[-1][1]["history_id"])
+        other = self.client.post("/courses", headers=self.teacher, json={"title": "其他", "capacity": 1}).json()
+        url = f"/courses/{other['id']}"
+        self.client.post(url + "/enrollment", headers=self.alice)
+        detail = f"{url}/questions/{older[0]['id']}"
+        self.assertEqual(self.client.get(detail, headers=self.alice).status_code, 404)
+        self.assertEqual(self.client.delete(detail, headers=self.alice).status_code, 404)
+        self.chat.assert_not_called()
+
+    def test_stream_failures_never_save_incomplete_answer(self):
+        path = self.upload("讲义", "BCNF 复习要点")
+        self.drain()
+
+        def revoke():
+            yield '{"answer":"第一段'
+            self.client.delete(self.course + "/enrollment", headers=self.alice)
+            yield '不再可见[1]","citations":[1]}'
+
+        def delete():
+            self.client.delete(path, headers=self.teacher)
+            yield '{"answer":"不再可见[1]","citations":[1]}'
+
+        for pieces, expected in [(['{"answer":"错[2]","citations":[2]}'], 502), (revoke(), 403), (delete(), 409)]:
+            with patch("app.deepseek.completion_deltas", return_value=iter(pieces)):
+                events = self.stream()
+            self.assertEqual(events[-1][0], "error")
+            self.assertEqual(events[-1][1]["status"], expected)
+            self.assertNotIn("不再可见", str(events))
+            if expected == 403:
+                self.client.post(self.course + "/enrollment", headers=self.alice)
+            self.assertEqual(self.client.get(self.course + "/questions", headers=self.alice).json(), [])
+
+    def test_course_lock_does_not_block_reads_indexing_or_other_material_writes(self):
+        path = self.upload("讲义", "BCNF 课件")
+        note = self.upload("笔记", "BCNF 个人笔记", self.alice)
+
+        def exercise():
+            self.drain()
+            self.assertEqual(self.status(), {"讲义": "ready", "笔记": "ready"})
+            self.assertEqual(self.client.get(path + "/download", headers=self.alice).status_code, 200)
+            self.assertEqual(self.client.put(note, headers=self.alice, data={"title": "改名"}).status_code, 200)
+            self.assertEqual(self.ask().status_code, 200)
+            self.assertEqual(self.client.delete(self.course + "/enrollment", headers=self.bob).status_code, 200)
+
+        with ThreadPoolExecutor(1) as pool, self.database() as db, db.cursor() as cursor:
+            db.begin()
+            cursor.execute("SELECT id FROM courses WHERE id = %s FOR UPDATE", (int(self.course.split("/")[-1]),))
+            try:
+                pool.submit(exercise).result(timeout=4)
+            finally:
+                db.rollback()
+
+    def test_history_rechecks_even_uncited_materials(self):
+        self.upload("讲义", "BCNF 定义")
+        note = self.upload("笔记", "我的复习代号是青草432。", self.alice)
+        self.drain()
+        self.chat.side_effect = None
+        self.chat.return_value = '{"answer":"已作答[1]","citations":[1]}'
+        result = self.ask("解释 BCNF，告诉我复习代号。").json()
+        self.assertEqual(len(json.loads(self.chat.call_args.args[0]["messages"][1]["content"])["sources"]), 2)
+        url = f"{self.course}/questions/{result['history_id']}"
+        self.assertEqual(self.client.get(url, headers=self.alice).status_code, 200)
+        with self.database() as db, db.cursor() as cursor:
+            cursor.execute("UPDATE materials SET visibility = 'course' WHERE id = %s", (note.split("/")[-1],))
+        self.assertEqual(self.client.get(url, headers=self.alice).status_code, 409)
+
+    def test_access_revoked_while_ranking(self):
+        from app.rag import select_sources
+
+        self.upload("讲义", "BCNF 定义")
+        self.drain()
+
+        def withdraw(hits, weight):
+            self.client.delete(self.course + "/enrollment", headers=self.alice)
+            return select_sources(hits, weight)
+
+        with patch("app.rag.select_sources", side_effect=withdraw):
+            self.assertEqual(self.ask().status_code, 403)
+        self.chat.assert_not_called()
+
+    def test_concurrent_enrollment_and_withdrawal(self):
+        course = self.client.post("/courses", headers=self.teacher, json={"title": "并发", "capacity": 1}).json()
+        url = f"/courses/{course['id']}"
+        enrollment = url + "/enrollment"
+        with ThreadPoolExecutor(2) as pool:
+            for _ in range(3):
+                students = (self.alice, self.bob)
+                statuses = list(pool.map(lambda h: self.client.post(enrollment, headers=h).status_code, students))
+                self.assertCountEqual(statuses, [200, 409])
+                self.assertEqual(self.client.get(url, headers=self.teacher).json()["enrolled_count"], 1)
+                winner = students[statuses.index(200)]
+                results = pool.map(lambda h: self.client.delete(enrollment, headers=h).status_code, [winner, winner])
+                self.assertCountEqual(results, [200, 409])
+                self.assertEqual(self.client.get(url, headers=self.teacher).json()["enrolled_count"], 0)

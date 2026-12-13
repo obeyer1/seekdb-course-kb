@@ -134,7 +134,7 @@ def course_overview(db: Database, user: User, filters: CourseQuery, *, selected_
 
 
 def lock_course(cursor: DictCursor, course_id: int) -> dict:
-    # Capacity changes, deletion, enrollment, and withdrawal lock the same row first.
+    # Only capacity checks, course edits and deletion need this exclusive lock.
     cursor.execute("SELECT id, teacher_id, capacity FROM courses WHERE id = %s FOR UPDATE", (course_id,))
     course = cursor.fetchone()
     if course is None:

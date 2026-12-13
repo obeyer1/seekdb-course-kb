@@ -35,10 +35,16 @@ def request_connection():
 
 
 @contextmanager
-def transaction(connection: Connection):
-    connection.begin()
+def transaction(connection: Connection, *, snapshot: bool = False):
+    """Use one MVCC snapshot for access checks and all associated reads."""
     try:
         with connection.cursor() as cursor:
+            if snapshot:
+                # SET TRANSACTION applies only to this transaction. Writes still use READ COMMITTED.
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                cursor.execute("START TRANSACTION READ ONLY")
+            else:
+                connection.begin()
             yield cursor
         connection.commit()
     except BaseException:

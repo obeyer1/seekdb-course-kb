@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, courses, enrollments, materials, rag
+from app import auth, courses, enrollments, materials, qa_history, rag
 from app.db import Database
 from app.indexing import indexing_worker
 
@@ -22,7 +22,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="SeekDB 智能课程管理与学习知识库",
-    version="0.4.0",
+    version="0.6.0",
     lifespan=lifespan,
 )
 app.include_router(auth.router)
@@ -30,6 +30,7 @@ app.include_router(courses.router)
 app.include_router(enrollments.router)
 app.include_router(materials.router)
 app.include_router(rag.router)
+app.include_router(qa_history.router)
 
 WEB_DIRECTORY = Path(__file__).resolve().with_name("web")
 app.mount("/assets", StaticFiles(directory=WEB_DIRECTORY), name="assets")

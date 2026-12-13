@@ -9,6 +9,7 @@
   <script src="/assets/app.js" defer></script>
   <script src="/assets/account.js" defer></script>
   <script src="/assets/materials.js" defer></script>
+  <script src="/assets/questions.js" defer></script>
 </head>
 <body>
   <main id="login-view" class="login-layout">
@@ -264,28 +265,66 @@
   </dialog>
 
   <dialog id="question-dialog" class="question-dialog" aria-labelledby="question-heading">
-    <form id="question-form" method="dialog">
-      <h2 id="question-heading">课程问答</h2>
-      <p id="question-course" class="form-help"></p>
+    <header class="qa-header">
+      <div>
+        <h2 id="question-heading">课程问答</h2>
+        <p id="question-course" class="form-help"></p>
+      </div>
+      <button id="question-close" type="button" class="button secondary">关闭</button>
+    </header>
+    <div class="settings-options" role="group" aria-label="问答视图">
+      <button id="question-new" type="button" aria-pressed="true">提问</button>
+      <button id="question-history" type="button" aria-pressed="false">问答历史</button>
+    </div>
+    <form id="question-form">
       <label for="course-question">你的问题</label>
-      <textarea id="course-question" name="question" maxlength="500" rows="3" autofocus required></textarea>
-      <p class="form-help">问题及命中的授权片段将发送给 DeepSeek，回答会附上引用。</p>
-      <p id="question-error" class="inline-error" role="alert" hidden></p>
-      <p id="question-loading" class="notice" role="status" hidden>正在检索资料并生成回答…</p>
-      <section id="question-result" class="question-result" aria-labelledby="answer-heading" hidden>
-        <h3 id="answer-heading">回答</h3>
-        <p id="answer-index-notice" class="form-help" hidden></p>
-        <p id="answer-text" class="answer-text" aria-live="polite"></p>
-        <section id="answer-sources" aria-labelledby="sources-heading" hidden>
-          <h3 id="sources-heading">引用来源</h3>
-          <ol id="answer-citations" class="citation-list"></ol>
-        </section>
-      </section>
-      <div class="dialog-actions">
-        <button id="question-close" type="button" class="button secondary">关闭</button>
+      <textarea id="course-question" name="question" maxlength="500" rows="3" autofocus required placeholder="例如，BCNF 与 3NF 有什么区别？"></textarea>
+      <p class="form-help">问题和匹配的资料片段将发给 DeepSeek。问答记录仅你可见。</p>
+      <div class="qa-actions">
+        <span id="question-loading" role="status" hidden></span>
+        <button id="question-stop" type="button" class="button secondary" hidden>停止生成</button>
         <button id="question-submit" type="submit" class="button primary">提交问题</button>
       </div>
     </form>
+    <section id="history-panel" aria-label="本课程问答历史" hidden>
+      <p class="form-help" id="history-status" role="status"></p>
+      <ul class="history-list" id="history-list"></ul>
+      <nav id="history-pages" class="pagination" aria-label="问答历史分页" hidden>
+        <button id="history-prev" type="button" class="button secondary">上一页</button>
+        <span id="history-page"></span>
+        <button id="history-next" type="button" class="button secondary">下一页</button>
+      </nav>
+    </section>
+    <section id="history-detail" hidden>
+      <div class="qa-header">
+        <button id="history-back" type="button" class="button secondary">返回历史</button>
+        <button id="history-reuse" type="button" class="button primary">重新提问</button>
+      </div>
+      <p id="history-question"></p>
+      <p id="history-time" class="form-help"></p>
+      <p id="history-loading" class="form-help" role="status" hidden></p>
+    </section>
+    <p id="question-error" class="inline-error" role="alert" hidden></p>
+    <section id="question-result" class="question-result" aria-labelledby="answer-heading" hidden>
+      <h3 id="answer-heading">回答</h3>
+      <p id="answer-index-notice" class="form-help" hidden></p>
+      <p id="answer-text" class="answer-text"></p>
+      <section id="answer-sources" aria-labelledby="sources-heading" hidden>
+        <h3 id="sources-heading">引用来源</h3>
+        <ol id="answer-citations" class="citation-list"></ol>
+      </section>
+    </section>
+  </dialog>
+
+  <dialog id="passage-dialog" class="question-dialog" aria-labelledby="passage-title">
+    <header class="qa-header">
+      <h2 id="passage-title"></h2>
+      <button id="passage-close" type="button" class="button secondary" autofocus>返回回答</button>
+    </header>
+    <p id="passage-file" class="form-help"></p>
+    <p id="passage-location" role="status"></p>
+    <p id="passage-content" tabindex="0" hidden></p>
+    <button id="passage-locate" type="button" class="button secondary" hidden>回到高亮处</button>
   </dialog>
 
   <dialog id="delete-material-dialog" aria-labelledby="delete-material-title" aria-describedby="delete-material-message">

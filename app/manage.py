@@ -19,6 +19,7 @@ MATERIAL_FILE_COLUMNS = {
     "file_data": "MEDIUMBLOB",
     "file_revision": "BIGINT NOT NULL DEFAULT 1",
     "indexed_revision": "BIGINT",
+    "indexed_document": "MEDIUMTEXT",
     "index_status": "VARCHAR(16) NOT NULL DEFAULT 'pending'",
     "index_token": "CHAR(32)",
     "index_started_at": "DATETIME",
@@ -70,7 +71,7 @@ def init_db() -> None:
                WHERE index_status = 'pending' AND
                    (file_name IS NULL OR file_data IS NULL OR indexed_revision = file_revision)"""
         )
-    print(f"{DATABASE_NAME} 初始化完成，共五张业务表。")
+    print(f"{DATABASE_NAME} 初始化完成，共六张业务表。")
 
 
 def create_user(username: str, role: str, display_name: str) -> None:
@@ -103,7 +104,7 @@ def create_user(username: str, role: str, display_name: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="课程系统管理工具")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init-db", help="创建数据库和五张业务表")
+    commands.add_parser("init-db", help="创建数据库和六张业务表")
     create = commands.add_parser("create-user", help="创建教师或学生账号")
     create.add_argument("username")
     create.add_argument("role", choices=["teacher", "student"])

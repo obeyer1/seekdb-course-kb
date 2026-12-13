@@ -35,7 +35,16 @@ def keyword_weights(question: str) -> dict[str, int]:
     if "数据库" in text and len(words) + len(pairs) > 2:
         pairs.pop("数据", None)
         pairs.pop("据库", None)
-    return dict(list((words | pairs).items())[:MAX_TERMS])
+    # Long questions often end in a second request. Keep identifiers first, then
+    # take Chinese bigrams from both ends rather than dropping the final clause.
+    remaining = MAX_TERMS - len(words)
+    if remaining <= 0:
+        return dict(list(words.items())[:MAX_TERMS])
+    if len(pairs) > remaining:
+        keys = list(pairs)
+        first = remaining // 2
+        pairs = {k: 1 for k in keys[:first] + keys[-(remaining - first):]}
+    return words | pairs
 
 
 def keyword_expression(terms: dict[str, int]) -> tuple[str, list[str]]:
