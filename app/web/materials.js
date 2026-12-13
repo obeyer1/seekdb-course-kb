@@ -274,7 +274,10 @@ function renderCitation(source) {
   const excerpt = document.createElement("p");
   title.textContent = `[${source.number}] ${source.title}`;
   const scope = source.visibility === "course" ? "课程公共资料" : "我的私人资料";
-  metadata.textContent = `${scope} · ${source.file_name} · 片段 ${source.position + 1}`;
+  const from = (source.context_start ?? source.position) + 1;
+  const to = (source.context_end ?? source.position) + 1;
+  const range = from === to ? String(from) : `${from}–${to}`;
+  metadata.textContent = `${scope} · ${source.file_name} · 片段 ${range}`;
   metadata.className = "form-help";
   excerpt.textContent = source.excerpt;
   item.append(title, metadata, excerpt);

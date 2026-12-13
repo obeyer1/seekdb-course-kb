@@ -83,3 +83,20 @@ def extract_chunks(file_name: str, data: bytes) -> list[str]:
         if start + CHUNK_LENGTH >= len(text):
             break
     return chunks
+
+
+def join_adjacent_chunks(chunks: list[str]) -> str:
+    combined = chunks[0]
+    for chunk in chunks[1:]:
+        overlap = next(
+            (
+                length for length in range(min(CHUNK_OVERLAP, len(combined), len(chunk)), 4, -1)
+                if combined.endswith(chunk[:length])
+            ),
+            0,
+        )
+        if overlap:
+            combined += chunk[overlap:]
+        else:
+            combined += " " + chunk
+    return combined

@@ -6,13 +6,14 @@ from pydantic import BaseModel, StringConstraints
 from app.auth import Student, User
 from app.db import Database, transaction
 from app.deepseek import INSUFFICIENT_ANSWER, generate_answer
-from app.document_text import extract_chunks
+from app.document_text import extract_chunks, join_adjacent_chunks
 from app.embeddings import embed_texts
 from app.material_access import material_visibility
 from app.materials import NO_CACHE, require_course_access
 
 router = APIRouter(prefix="/courses/{course_id}", tags=["课程问答"], max_body_size=8 * 1024)
 TOP_K = 6
+RANKED_HIT_LIMIT = TOP_K * 3
 NEEDS_INDEX = """m.file_name IS NOT NULL AND m.file_data IS NOT NULL AND
     (m.indexed_revision IS NULL OR m.indexed_revision <> m.file_revision)"""
 
@@ -28,6 +29,8 @@ class Citation(BaseModel):
     file_name: str
     visibility: Literal["course", "private"]
     position: int
+    context_start: int
+    context_end: int
     excerpt: str
 
 
@@ -86,14 +89,40 @@ def search_chunks(db: Database, course_id: int, user: User, question: str) -> li
     with transaction(db) as cursor:
         require_course_access(cursor, course_id, user)
         cursor.execute(
-            f"""SELECT m.id AS material_id, m.file_revision, m.title, m.file_name, m.visibility,
-                       d.position, d.content AS excerpt, COSINE_DISTANCE(d.embedding, %s) AS distance
-                FROM document_chunks d JOIN materials m ON m.id = d.material_id
-                WHERE {eligible_materials(user)} AND m.indexed_revision = m.file_revision
-                ORDER BY distance, m.id, d.position LIMIT %s""",
-            (vector, course_id, user.id, TOP_K),
+            f"""WITH ranked_hits AS (
+                    SELECT m.id AS material_id, m.file_revision, m.title, m.file_name, m.visibility,
+                           d.position, d.content, COSINE_DISTANCE(d.embedding, %s) AS distance
+                    FROM document_chunks d JOIN materials m ON m.id = d.material_id
+                    WHERE {eligible_materials(user)} AND m.indexed_revision = m.file_revision
+                    ORDER BY distance, m.id, d.position LIMIT %s
+                )
+                SELECT hit.*, previous_chunk.content AS previous_content, next_chunk.content AS next_content
+                FROM ranked_hits hit
+                LEFT JOIN document_chunks previous_chunk ON previous_chunk.material_id = hit.material_id
+                    AND previous_chunk.position = hit.position - 1
+                LEFT JOIN document_chunks next_chunk ON next_chunk.material_id = hit.material_id
+                    AND next_chunk.position = hit.position + 1
+                ORDER BY hit.distance, hit.material_id, hit.position""",
+            (vector, course_id, user.id, RANKED_HIT_LIMIT),
         )
-        return list(cursor.fetchall())
+        hits = cursor.fetchall()
+
+    sources = []
+    covered = set()
+    for hit in hits:
+        material_id = hit["material_id"]
+        position = hit["position"]
+        if (material_id, position) in covered:
+            continue
+        previous, center, following = (hit.pop(key) for key in ("previous_content", "content", "next_content"))
+        start = position - int(previous is not None)
+        end = position + int(following is not None)
+        covered.update((material_id, index) for index in range(start, end + 1))
+        excerpt = join_adjacent_chunks([text for text in (previous, center, following) if text is not None])
+        sources.append({**hit, "context_start": start, "context_end": end, "excerpt": excerpt})
+        if len(sources) == TOP_K:
+            break
+    return sources
 
 
 def validate_sources(db: Database, course_id: int, user: User, sources: list[dict]) -> None:

@@ -18,7 +18,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="SeekDB 智能课程管理与学习知识库",
-    version="0.2.0",
+    version="0.2.1",
     lifespan=lifespan,
 )
 app.include_router(auth.router)
